@@ -85,7 +85,7 @@ interface FreeRect {
   height: number;
 }
 
-type HeuristicType = 'bottom-left' | 'short-side-fit' | 'long-side-fit';
+type HeuristicType = 'bottom-left' | 'short-side-fit' | 'long-side-fit' | 'best-area-fit' | 'natural-first';
 
 // Predefined palette for piece colors
 const PIECE_COLORS = [
@@ -117,7 +117,7 @@ class MaxRectsBin {
     this.freeRects = [{ x: 0, y: 0, width, height }];
   }
 
-  private scoreRect(fr: FreeRect, w: number, h: number): number | null {
+  private scoreRect(fr: FreeRect, w: number, h: number): [number, number, number, number] | null {
     if (w > fr.width || h > fr.height) return null;
 
     const rw = fr.width - w;
@@ -125,80 +125,98 @@ class MaxRectsBin {
 
     switch (this.heuristic) {
       case 'bottom-left':
-        return fr.x + fr.y;                  // küçük x+y = alta-sola yakın
+        // Gerçek bottom-left: önce en küçük Y, sonra en küçük X.
+        // x+y kullanmak bazen daha aşağıdaki bir parçayı seçiyordu.
+        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
       case 'short-side-fit':
-        return Math.min(rw, rh);             // kısa kenarı küçült
+        return [Math.min(rw, rh), Math.max(rw, rh), fr.y, fr.x];
       case 'long-side-fit':
-        return Math.max(rw, rh);             // uzun kenarı küçült
+        return [Math.max(rw, rh), Math.min(rw, rh), fr.y, fr.x];
+      case 'best-area-fit':
+        return [rw * rh, Math.min(rw, rh), fr.y, fr.x];
+      case 'natural-first':
+        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
     }
   }
 
-  private findBestPosition(w: number, h: number): { x: number; y: number; freeRectIndex: number } | null {
-    let bestPos: { x: number; y: number; freeRectIndex: number } | null = null;
-    let bestScore = Infinity;
+  private findBestPosition(w: number, h: number): { x: number; y: number; freeRectIndex: number; score: [number, number, number, number] } | null {
+    let bestPos: { x: number; y: number; freeRectIndex: number; score: [number, number, number, number] } | null = null;
 
     for (let i = 0; i < this.freeRects.length; i++) {
       const fr = this.freeRects[i];
       const score = this.scoreRect(fr, w, h);
-      if (score !== null && score < bestScore) {
-        bestScore = score;
-        bestPos = { x: fr.x, y: fr.y, freeRectIndex: i };
+      if (score !== null && (!bestPos || compareScores(score, bestPos.score) < 0)) {
+        bestPos = { x: fr.x, y: fr.y, freeRectIndex: i, score };
       }
     }
 
     return bestPos;
   }
 
-  private splitFreeRect(freeRect: FreeRect, placed: { x: number; y: number; width: number; height: number }): FreeRect[] {
-    const newRects: FreeRect[] = [];
+  private splitFreeRects(placed: { x: number; y: number; width: number; height: number }): void {
+    const nextFreeRects: FreeRect[] = [];
 
-    // Sağda kalan
-    if (placed.x + placed.width < freeRect.x + freeRect.width) {
-      newRects.push({
-        x: placed.x + placed.width,
-        y: freeRect.y,
-        width: freeRect.x + freeRect.width - (placed.x + placed.width),
-        height: placed.height,
-      });
+    // Yerleşen parça ile kesişen bütün boş dikdörtgenleri böl.
+    // Sadece seçilen dikdörtgeni bölmek, diğer boş alanların eski haliyle
+    // kalmasına ve ilerleyen parçalarda hatalı/gereksiz boşluklara yol açıyordu.
+    for (const freeRect of this.freeRects) {
+      const intersects =
+        placed.x < freeRect.x + freeRect.width &&
+        placed.x + placed.width > freeRect.x &&
+        placed.y < freeRect.y + freeRect.height &&
+        placed.y + placed.height > freeRect.y;
+
+      if (!intersects) {
+        nextFreeRects.push(freeRect);
+        continue;
+      }
+
+      if (placed.x > freeRect.x) {
+        nextFreeRects.push({
+          x: freeRect.x,
+          y: freeRect.y,
+          width: placed.x - freeRect.x,
+          height: freeRect.height,
+        });
+      }
+      if (placed.x + placed.width < freeRect.x + freeRect.width) {
+        nextFreeRects.push({
+          x: placed.x + placed.width,
+          y: freeRect.y,
+          width: freeRect.x + freeRect.width - (placed.x + placed.width),
+          height: freeRect.height,
+        });
+      }
+      if (placed.y > freeRect.y) {
+        nextFreeRects.push({
+          x: freeRect.x,
+          y: freeRect.y,
+          width: freeRect.width,
+          height: placed.y - freeRect.y,
+        });
+      }
+      if (placed.y + placed.height < freeRect.y + freeRect.height) {
+        nextFreeRects.push({
+          x: freeRect.x,
+          y: placed.y + placed.height,
+          width: freeRect.width,
+          height: freeRect.y + freeRect.height - (placed.y + placed.height),
+        });
+      }
     }
 
-    // Üstte kalan
-    if (placed.y + placed.height < freeRect.y + freeRect.height) {
-      newRects.push({
-        x: freeRect.x,
-        y: placed.y + placed.height,
-        width: freeRect.width,
-        height: freeRect.y + freeRect.height - (placed.y + placed.height),
-      });
-    }
-
-    // Altta kalan (yerleşim üst kenardan başlamıyorsa)
-    if (placed.y > freeRect.y) {
-      newRects.push({
-        x: freeRect.x,
-        y: freeRect.y,
-        width: freeRect.width,
-        height: placed.y - freeRect.y,
-      });
-    }
-
-    // Solda kalan (yerleşim sol kenardan başlamıyorsa)
-    if (placed.x > freeRect.x) {
-      newRects.push({
-        x: freeRect.x,
-        y: freeRect.y,
-        width: placed.x - freeRect.x,
-        height: freeRect.height,
-      });
-    }
-
-    return newRects;
+    this.freeRects = nextFreeRects.filter(rect => rect.width > 0 && rect.height > 0);
+    this.pruneDuplicateRects();
   }
 
   private pruneDuplicateRects(): void {
     this.freeRects = this.freeRects.filter((rect, i) => {
       for (let j = 0; j < this.freeRects.length; j++) {
         if (i !== j &&
+            (this.freeRects[j].x !== rect.x ||
+             this.freeRects[j].y !== rect.y ||
+             this.freeRects[j].width !== rect.width ||
+             this.freeRects[j].height !== rect.height) &&
             this.freeRects[j].x <= rect.x &&
             this.freeRects[j].y <= rect.y &&
             this.freeRects[j].x + this.freeRects[j].width >= rect.x + rect.width &&
@@ -211,18 +229,24 @@ class MaxRectsBin {
   }
 
   placeRect(width: number, height: number, allowRotation: boolean): { x: number; y: number; rotated: boolean } | null {
-    const normalPos = this.findBestPosition(width, height);
+    const normalPos = this.findBestPosition(width + this.kerf, height + this.kerf);
 
-    let rotatedPos: { x: number; y: number; freeRectIndex: number } | null = null;
+    let rotatedPos: { x: number; y: number; freeRectIndex: number; score: [number, number, number, number] } | null = null;
     if (allowRotation && width !== height) {
-      rotatedPos = this.findBestPosition(height, width);
+      rotatedPos = this.findBestPosition(height + this.kerf, width + this.kerf);
     }
 
     let pos = normalPos;
     let rotated = false;
 
     if (rotatedPos && normalPos) {
-      if (rotatedPos.x + rotatedPos.y < normalPos.x + normalPos.y) {
+      // Büyük levha parçalarında doğal yönü korumak, sonraki parçalar için
+      // uzun ve kullanılabilir boş şeritleri korur. Diğer stratejiler
+      // yönleri skorla seçmeye devam eder.
+      if (
+        this.heuristic !== 'natural-first' &&
+        compareScores(rotatedPos.score, normalPos.score) < 0
+      ) {
         pos = rotatedPos;
         rotated = true;
       }
@@ -238,16 +262,9 @@ class MaxRectsBin {
     const pwKerf = pw + this.kerf;
     const phKerf = ph + this.kerf;
 
-    const fr = this.freeRects[pos!.freeRectIndex];
     const placedRect = { x: pos!.x, y: pos!.y, width: pwKerf, height: phKerf };
 
-    const newRects = this.splitFreeRect(fr, placedRect);
-    this.freeRects.splice(pos!.freeRectIndex, 1);
-    this.freeRects.push(...newRects);
-    this.pruneDuplicateRects();
-
-    // BL sıralaması
-    this.freeRects.sort((a, b) => (a.x + a.y) - (b.x + b.y));
+    this.splitFreeRects(placedRect);
 
     return { x: pos!.x, y: pos!.y, rotated };
   }
@@ -256,6 +273,13 @@ class MaxRectsBin {
 // ─── Sıralama Stratejileri ─────────────────────────────────────────────────
 
 type SortingKey = 'area-desc' | 'max-dim-desc' | 'width-desc' | 'perimeter-desc';
+
+function compareScores(a: [number, number, number, number], b: [number, number, number, number]): number {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
 
 function sortPieces(pieces: Rect[], strategy: SortingKey): Rect[] {
   const sorted = [...pieces];
@@ -287,7 +311,46 @@ const HEURISTIC_LABELS: Record<HeuristicType, string> = {
   'bottom-left': 'Sol-Alt (BL)',
   'short-side-fit': 'Kısa Kenar (BSSF)',
   'long-side-fit': 'Uzun Kenar (BLSF)',
+  'best-area-fit': 'En Küçük Alan (BAF)',
+  'natural-first': 'Doğal Yön Öncelikli',
 };
+
+function layoutCompactness(result: OptimizationResult): number {
+  // Aynı sayıda levha kullanan iki sonuçta parça alanı zaten aynıdır.
+  // Bu nedenle yalnızca verimlilik karşılaştırması her zaman aynı sonucu
+  // seçer. Paketleme zarfını küçültmek, parçaların gereksiz şekilde levhaya
+  // yayılmasını ve arada büyük kullanılmayan bloklar bırakmasını engeller.
+  return result.sheets.reduce((total, sheet) => {
+    if (sheet.placedPieces.length === 0) return total;
+
+    const right = Math.max(...sheet.placedPieces.map(piece => piece.x + piece.width));
+    const bottom = Math.max(...sheet.placedPieces.map(piece => piece.y + piece.height));
+    const envelopeArea = right * bottom;
+
+    // Parçaların sol/üst kenara yakın kalmasını ikincil bir ölçüt yap.
+    const distanceFromOrigin = sheet.placedPieces.reduce(
+      (sum, piece) => sum + piece.x + piece.y,
+      0,
+    );
+
+    return total + envelopeArea + distanceFromOrigin * 0.1;
+  }, 0);
+}
+
+function layoutRotationPenalty(result: OptimizationResult): number {
+  // Büyük ve uzun parçaların gereksiz döndürülmesi, levha sayısı aynı kalsa
+  // bile kesim planını görsel ve pratik olarak kötüleştirir.
+  return result.sheets.reduce(
+    (total, sheet) =>
+      total +
+      sheet.placedPieces.reduce(
+        (sheetTotal, piece) =>
+          sheetTotal + (piece.rotated ? piece.width * piece.height : 0),
+        0,
+      ),
+    0,
+  );
+}
 
 // ─── Tek Strateji Çalıştır ─────────────────────────────────────────────────
 
@@ -465,7 +528,7 @@ export function optimize(
   }
 
   const sortingKeys: SortingKey[] = ['area-desc', 'max-dim-desc', 'width-desc', 'perimeter-desc'];
-  const heuristics: HeuristicType[] = ['bottom-left', 'short-side-fit', 'long-side-fit'];
+  const heuristics: HeuristicType[] = ['bottom-left', 'short-side-fit', 'long-side-fit', 'best-area-fit', 'natural-first'];
 
   let bestResult: OptimizationResult | null = null;
 
@@ -485,9 +548,19 @@ export function optimize(
       if (!bestResult) {
         bestResult = result;
       } else {
+        const resultCompactness = layoutCompactness(result);
+        const bestCompactness = layoutCompactness(bestResult);
+        const resultRotationPenalty = layoutRotationPenalty(result);
+        const bestRotationPenalty = layoutRotationPenalty(bestResult);
         const isBetter =
           result.totalSheets < bestResult.totalSheets ||
-          (result.totalSheets === bestResult.totalSheets && result.efficiency > bestResult.efficiency);
+          (result.totalSheets === bestResult.totalSheets && (
+            result.efficiency > bestResult.efficiency ||
+            (result.efficiency === bestResult.efficiency && (
+              resultRotationPenalty < bestRotationPenalty ||
+              (resultRotationPenalty === bestRotationPenalty && resultCompactness < bestCompactness)
+            ))
+          ));
         if (isBetter) {
           bestResult = result;
         }
