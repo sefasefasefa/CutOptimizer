@@ -1,0 +1,60 @@
+panel.html#/dashboard:1 [Intervention] Images loaded lazily and replaced with placeholders. Load events are deferred. See https://go.microsoft.com/fwlink/?linkid=2048113
+background.js:262 [Takipçi Paneli] [info] getFollowing: storage cache'ten 20 kullanıcı yüklendi
+background.js:260 [Takipçi Paneli] [info] execRestInTab başarılı {endpoint: '/api/v1/feed/user/mkt_mobilya_dekorasyon/username/', method: 'GET'}
+background.js:260 [Takipçi Paneli] [info] Gönderi kontrolü tamamlandı {username: 'mkt_mobilya_dekorasyon', found: 16, unliked: 7, reasonCode: 'unliked_available', reason: '16 gönderi bulundu, 7 tanesi beğenilebilir'}
+background.js:260 [Takipçi Paneli] [error] GraphQL data boş: {"__ar":1,"error":1357004,"errorSummary":"Sorry, something went wrong","errorDescription":"Please try closing and re-opening your browser window.","isNotCritical":1,"rid":"ApDbwngOVEDDCS4ZLWvcnrH","payload":null,"lid":"7669159731146185102"} {operation: 'usePolarisFeedLikeMutationLikeMutation', docId: '27358573637160660', variables: {…}}
+appendDebugLog @ background.js:260
+await in appendDebugLog
+callGraphQLMutation @ background.js:398
+await in callGraphQLMutation
+likeMediaWithGraphQL @ background.js:437
+autolikeTick @ background.js:1668
+await in autolikeTick
+(anonymous) @ background.js:2557
+background.js:260 [Takipçi Paneli] [warn] post GraphQL başarısız, REST API deneniyor {mediaId: '3675688612259977375', reason: 'GraphQL data boş: {"__ar":1,"error":1357004,"error…wser window.","isNotCritical":1,"rid":"ApDbwngOVE'}
+appendDebugLog @ background.js:260
+await in appendDebugLog
+likeMediaWithGraphQL @ background.js:446
+await in likeMediaWithGraphQL
+autolikeTick @ background.js:1668
+await in autolikeTick
+(anonymous) @ background.js:2557
+refresh-cw-Cj1OSWWq.js:1 [Violation] 'message' handler took 225ms
+background.js:260 [Takipçi Paneli] [warn] Oturum süresi dolmuş — Instagram'a yeniden giriş yapın {username: 'mkt_mobilya_dekorasyon', contentType: 'post', reasonCode: 'queued_retry'}
+appendDebugLog @ background.js:260
+autolikeTick @ background.js:1701
+await in autolikeTick
+(anonymous) @ background.js:2557
+background.js:260 [Takipçi Paneli] [info] execRestInTab başarılı {endpoint: '/api/v1/feed/user/yasar_kececi1972/username/', method: 'GET'}
+background.js:260 [Takipçi Paneli] [info] Gönderi kontrolü tamamlandı {username: 'yasar_kececi1972', found: 23, unliked: 23, reasonCode: 'unliked_available', reason: '23 gönderi bulundu, 23 tanesi beğenilebilir'}
+background.js:260 [Takipçi Paneli] [error] Unauthorized logged out query. {operation: 'usePolarisFeedLikeMutationLikeMutation', docId: '27358573637160660', variables: {…}}
+appendDebugLog @ background.js:260
+await in appendDebugLog
+callGraphQLMutation @ background.js:398
+await in callGraphQLMutation
+likeMediaWithGraphQL @ background.js:437
+autolikeTick @ background.js:1668
+await in autolikeTick
+(anonymous) @ background.js:2557
+background.js:260 [Takipçi Paneli] [warn] Unauthorized logged out query. {username: 'yasar_kececi1972', contentType: 'post', reasonCode: 'queued_retry'}contentType: "post"reasonCode: "queued_retry"username: "yasar_kececi1972"[[Prototype]]: Object
+appendDebugLog @ background.js:260
+autolikeTick @ background.js:1701
+await in autolikeTick
+(anonymous) @ background.js:2557
+background.js:260 [Takipçi Paneli] [info] execRestInTab başarılı {endpoint: '/api/v1/feed/user/motovlog1serhat/username/', method: 'GET'}
+background.js:260 [Takipçi Paneli] [info] Gönderi kontrolü tamamlandı {username: 'motovlog1serhat', found: 12, unliked: 12, reasonCode: 'unliked_available', reason: '12 gönderi bulundu, 12 tanesi beğenilebilir'}
+background.js:260 [Takipçi Paneli] [error] Unauthorized logged out query. {operation: 'usePolarisFeedLikeMutationLikeMutation', docId: '27358573637160660', variables: {…}}
+appendDebugLog @ background.js:260
+await in appendDebugLog
+callGraphQLMutation @ background.js:398
+await in callGraphQLMutation
+likeMediaWithGraphQL @ background.js:437
+autolikeTick @ background.js:1668
+await in autolikeTick
+(anonymous) @ background.js:2557
+background.js:260 [Takipçi Paneli] [warn] Unauthorized logged out query. {username: 'motovlog1serhat', contentType: 'post', reasonCode: 'queued_retry'}
+appendDebugLog @ background.js:260
+autolikeTick @ background.js:1701
+await in autolikeTick
+(anonymous) @ background.js:2557
+panel.js:9 [Violation] 'setInterval' handler took 340ms
