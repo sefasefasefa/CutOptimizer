@@ -85,7 +85,13 @@ interface FreeRect {
   height: number;
 }
 
-type HeuristicType = 'bottom-left' | 'short-side-fit' | 'long-side-fit' | 'best-area-fit' | 'natural-first';
+type HeuristicType = 'bottom-left' | 'short-side-fit' | 'long-side-fit' | 'best-area-fit' | 'natural-first' | 'shelf';
+
+interface Shelf {
+  y: number;
+  height: number;
+  usedWidth: number;
+}
 
 // Predefined palette for piece colors
 const PIECE_COLORS = [
@@ -104,6 +110,7 @@ function getColor(index: number): string {
 
 class MaxRectsBin {
   private freeRects: FreeRect[] = [];
+  private shelves: Shelf[] = [];
   private binWidth: number;
   private binHeight: number;
   private kerf: number;
@@ -135,6 +142,8 @@ class MaxRectsBin {
       case 'best-area-fit':
         return [rw * rh, Math.min(rw, rh), fr.y, fr.x];
       case 'natural-first':
+        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
+      case 'shelf':
         return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
     }
   }
@@ -228,7 +237,84 @@ class MaxRectsBin {
     });
   }
 
+  private placeOnShelf(
+    width: number,
+    height: number,
+    allowRotation: boolean,
+  ): { x: number; y: number; rotated: boolean } | null {
+    const candidates = [{ width, height, rotated: false }];
+    if (allowRotation && width !== height) {
+      candidates.push({ width: height, height: width, rotated: true });
+    }
+
+    type Candidate = {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotated: boolean;
+      shelfIndex: number;
+      isNewShelf: boolean;
+      score: [number, number, number];
+    };
+
+    let best: Candidate | null = null;
+
+    for (const option of candidates) {
+      const packedWidth = option.width + this.kerf;
+      const packedHeight = option.height + this.kerf;
+
+      for (let i = 0; i < this.shelves.length; i++) {
+        const shelf = this.shelves[i];
+        if (packedHeight > shelf.height || shelf.usedWidth + packedWidth > this.binWidth) continue;
+
+        const candidate: Candidate = {
+          x: shelf.usedWidth,
+          y: shelf.y,
+          width: option.width,
+          height: option.height,
+          rotated: option.rotated,
+          shelfIndex: i,
+          isNewShelf: false,
+          // Existing shelf is always preferred, then the tightest horizontal fit.
+          score: [0, this.binWidth - shelf.usedWidth - packedWidth, shelf.y],
+        };
+        if (!best || compareShelfScores(candidate.score, best.score) < 0) best = candidate;
+      }
+
+      const nextY = this.shelves.reduce((sum, shelf) => sum + shelf.height, 0);
+      if (nextY + packedHeight <= this.binHeight) {
+        const candidate: Candidate = {
+          x: 0,
+          y: nextY,
+          width: option.width,
+          height: option.height,
+          rotated: option.rotated,
+          shelfIndex: this.shelves.length,
+          isNewShelf: true,
+          score: [1, this.binWidth - packedWidth, nextY],
+        };
+        if (!best || compareShelfScores(candidate.score, best.score) < 0) best = candidate;
+      }
+    }
+
+    if (!best) return null;
+
+    if (best.isNewShelf) {
+      this.shelves.push({ y: best.y, height: best.height + this.kerf, usedWidth: best.width + this.kerf });
+    } else {
+      const shelf = this.shelves[best.shelfIndex];
+      shelf.usedWidth += best.width + this.kerf;
+    }
+
+    return { x: best.x, y: best.y, rotated: best.rotated };
+  }
+
   placeRect(width: number, height: number, allowRotation: boolean): { x: number; y: number; rotated: boolean } | null {
+    if (this.heuristic === 'shelf') {
+      return this.placeOnShelf(width, height, allowRotation);
+    }
+
     const normalPos = this.findBestPosition(width + this.kerf, height + this.kerf);
 
     let rotatedPos: { x: number; y: number; freeRectIndex: number; score: [number, number, number, number] } | null = null;
@@ -268,6 +354,13 @@ class MaxRectsBin {
 
     return { x: pos!.x, y: pos!.y, rotated };
   }
+}
+
+function compareShelfScores(a: [number, number, number], b: [number, number, number]): number {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
 }
 
 // ─── Sıralama Stratejileri ─────────────────────────────────────────────────
@@ -313,6 +406,7 @@ const HEURISTIC_LABELS: Record<HeuristicType, string> = {
   'long-side-fit': 'Uzun Kenar (BLSF)',
   'best-area-fit': 'En Küçük Alan (BAF)',
   'natural-first': 'Doğal Yön Öncelikli',
+  'shelf': 'Satır Satır Yerleşim',
 };
 
 function layoutCompactness(result: OptimizationResult): number {
@@ -528,7 +622,7 @@ export function optimize(
   }
 
   const sortingKeys: SortingKey[] = ['area-desc', 'max-dim-desc', 'width-desc', 'perimeter-desc'];
-  const heuristics: HeuristicType[] = ['bottom-left', 'short-side-fit', 'long-side-fit', 'best-area-fit', 'natural-first'];
+  const heuristics: HeuristicType[] = ['bottom-left', 'short-side-fit', 'long-side-fit', 'best-area-fit', 'natural-first', 'shelf'];
 
   let bestResult: OptimizationResult | null = null;
 
