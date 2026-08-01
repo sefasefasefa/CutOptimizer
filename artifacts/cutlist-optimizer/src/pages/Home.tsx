@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Trash2, Plus, Settings2, Play, Ruler, LayoutTemplate, SquareDashedBottomCode, Printer, Brackets } from "lucide-react";
+import type { BandingEdges } from "@/lib/optimizer";
 
 const PIECE_COLORS = [
   '#4F46E5', '#059669', '#D97706', '#DC2626', '#7C3AED',
@@ -22,19 +23,41 @@ function getNextColor(pieces: Piece[]): string {
 
 export default function Home() {
   const [pieces, setPieces] = useState<Piece[]>(generateDefaultPieces());
-  const [stock, setStock] = useState<StockSheet>(generateDefaultStock()[0] || { width: 2440, height: 1220, label: 'Standart Levha' });
+  const [stock, setStock] = useState<StockSheet>({ width: 210, height: 280, label: 'Standart Levha' });
   const [kerf, setKerf] = useState<number>(3);
   const [allowRotation, setAllowRotation] = useState<boolean>(true);
-  const [bandingThickness, setBandingThickness] = useState<number>(0.4);
+  const [bandingThickness, setBandingThickness] = useState<number>(1);
 
   const [results, setResults] = useState<OptimizationResult | null>(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
+  const [openBandingId, setOpenBandingId] = useState<number | null>(null);
 
   const handleOptimize = useCallback(() => {
     setIsOptimizing(true);
-    // Kısa gecikme — algoritma ağırlığını hissettirmek için
+    // cm → mm dönüşümü
+    const mmStock = { ...stock, width: stock.width * 10, height: stock.height * 10 };
+    const mmPieces = pieces.map(p => ({
+      ...p,
+      width: p.width * 10,
+      height: p.height * 10,
+    }));
     setTimeout(() => {
-      const res = optimize(pieces, [stock], { kerf, allowRotation, bandingThickness });
+      const res = optimize(mmPieces, [mmStock], { kerf, allowRotation, bandingThickness });
+      // Sonuçları mm → cm dönüştür
+      if (res.sheets.length > 0) {
+        res.sheets.forEach(sheet => {
+          sheet.width /= 10;
+          sheet.height /= 10;
+          sheet.placedPieces.forEach(pp => {
+            pp.width /= 10;
+            pp.height /= 10;
+            pp.x /= 10;
+            pp.y /= 10;
+            if (pp.originalWidth) pp.originalWidth /= 10;
+            if (pp.originalHeight) pp.originalHeight /= 10;
+          });
+        });
+      }
       setResults(res);
       setIsOptimizing(false);
     }, 200);
@@ -42,6 +65,14 @@ export default function Home() {
 
   const updatePiece = useCallback((id: number, field: keyof Piece, value: any) => {
     setPieces(prev => prev.map(p => p.id === id ? { ...p, [field]: value } : p));
+  }, []);
+
+  const toggleBandingEdge = useCallback((pieceId: number, edge: keyof BandingEdges) => {
+    setPieces(prev => prev.map(p => {
+      if (p.id !== pieceId) return p;
+      const current = p.bandingEdges ?? { top: false, bottom: false, left: false, right: false };
+      return { ...p, bandingEdges: { ...current, [edge]: !current[edge] } };
+    }));
   }, []);
 
   const removePiece = useCallback((id: number) => {
@@ -52,7 +83,7 @@ export default function Home() {
     const newId = pieces.length > 0 ? Math.max(...pieces.map(p => p.id)) + 1 : 1;
     setPieces(prev => [
       ...prev,
-      { id: newId, label: `Parça ${newId}`, width: 300, height: 200, quantity: 1, color: getNextColor(prev) }
+      { id: newId, label: `Parça ${newId}`, width: 30, height: 20, quantity: 1, color: getNextColor(prev) }
     ]);
   }, [pieces]);
 
@@ -92,7 +123,7 @@ export default function Home() {
             </CardHeader>
             <CardContent className="pt-6 grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label className="text-muted-foreground">Levha Genişliği (mm)</Label>
+                <Label className="text-muted-foreground">Levha Genişliği (cm)</Label>
                 <Input
                   type="number"
                   value={stock.width || ''}
@@ -101,7 +132,7 @@ export default function Home() {
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-muted-foreground">Levha Yüksekliği (mm)</Label>
+                <Label className="text-muted-foreground">Levha Yüksekliği (cm)</Label>
                 <Input
                   type="number"
                   value={stock.height || ''}
@@ -168,8 +199,8 @@ export default function Home() {
                 />
               </div>
               <p className="text-xs text-muted-foreground/70 border-t border-border/30 pt-3">
-                Her parçanın altında <span className="font-mono font-bold text-primary">B</span> butonu ile bantlama açılıp kapatılabilir.
-                Bantlı parçalar iki yandan bant kalınlığı kadar küçük kesilir.
+                Her parçadaki <span className="font-mono font-bold text-primary">B</span> butonu ile 4 kenar ayrı ayrı seçilebilir.
+                Bantlı kenarlardan bant kalınlığı kadar küçük kesilir.
               </p>
             </CardContent>
           </Card>
@@ -190,10 +221,10 @@ export default function Home() {
               <div className="grid grid-cols-[16px_1fr_60px_60px_50px_32px_32px] gap-3 mb-3 px-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 <div></div>
                 <div>Parça</div>
-                <div className="text-center">G</div>
-                <div className="text-center">Y</div>
+                <div className="text-center">Genişlik (cm)</div>
+                <div className="text-center">Yükseklik (cm)</div>
                 <div className="text-center">Adet</div>
-                <div className="text-center" title="Kenar Bantlama">B</div>
+                <div className="text-center" title="Kenar Bantlama">Bant</div>
                 <div></div>
               </div>
 
@@ -225,20 +256,61 @@ export default function Home() {
                       onChange={(e) => updatePiece(piece.id, 'quantity', Number(e.target.value))}
                       className="h-8 px-2 font-mono text-center bg-transparent border-transparent group-hover:border-border/50 focus-visible:border-primary text-foreground font-semibold"
                     />
-                    {/* Bantlama Toggle */}
-                    <Button
-                      variant={piece.hasEdgeBanding ? "default" : "ghost"}
-                      size="icon"
-                      onClick={() => updatePiece(piece.id, 'hasEdgeBanding', !piece.hasEdgeBanding)}
-                      className={`h-8 w-8 text-xs font-bold ${
-                        piece.hasEdgeBanding
-                          ? 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm'
-                          : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
-                      }`}
-                      title={piece.hasEdgeBanding ? 'Bantlama Açık' : 'Bantlama Kapalı'}
-                    >
-                      B
-                    </Button>
+                    {/* Bantlama Popup — 4 Kenar Seçimi */}
+                    <div className="relative">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setOpenBandingId(openBandingId === piece.id ? null : piece.id)}
+                        className="h-8 w-8 relative text-muted-foreground hover:text-primary hover:bg-primary/10"
+                      >
+                        {/* 4 kenar göstergesi */}
+                        <span className={`absolute top-0 left-1/2 -translate-x-1/2 w-3 h-[3px] rounded-full transition-colors ${
+                          piece.bandingEdges?.top ? 'bg-primary shadow-[0_0_4px_rgba(249,115,22,0.6)]' : 'bg-muted-foreground/20'
+                        }`} />
+                        <span className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-3 h-[3px] rounded-full transition-colors ${
+                          piece.bandingEdges?.bottom ? 'bg-primary shadow-[0_0_4px_rgba(249,115,22,0.6)]' : 'bg-muted-foreground/20'
+                        }`} />
+                        <span className={`absolute top-1/2 left-0 -translate-y-1/2 h-3 w-[3px] rounded-full transition-colors ${
+                          piece.bandingEdges?.left ? 'bg-primary shadow-[0_0_4px_rgba(249,115,22,0.6)]' : 'bg-muted-foreground/20'
+                        }`} />
+                        <span className={`absolute top-1/2 right-0 -translate-y-1/2 h-3 w-[3px] rounded-full transition-colors ${
+                          piece.bandingEdges?.right ? 'bg-primary shadow-[0_0_4px_rgba(249,115,22,0.6)]' : 'bg-muted-foreground/20'
+                        }`} />
+                      </Button>
+                      {openBandingId === piece.id && (
+                        <>
+                          <div className="fixed inset-0 z-40" onClick={() => setOpenBandingId(null)} />
+                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-40 bg-popover border border-border rounded-lg shadow-xl p-3">
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Bant Kenarları</p>
+                            <div className="space-y-1.5">
+                              {([
+                                ['left', 'Sol'] as const,
+                                ['right', 'Sağ'] as const,
+                                ['top', 'Üst'] as const,
+                                ['bottom', 'Alt'] as const,
+                              ]).map(([edge, label]) => {
+                                const isChecked = piece.bandingEdges?.[edge] ?? false;
+                                return (
+                                  <label key={edge} className="flex items-center gap-2 cursor-pointer group py-0.5 px-1 rounded hover:bg-muted/50 transition-colors">
+                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[9px] font-bold transition-all ${
+                                      isChecked
+                                        ? 'bg-primary border-primary text-primary-foreground'
+                                        : 'border-muted-foreground/30 text-transparent'
+                                    }`}
+                                      onClick={(e) => { e.stopPropagation(); toggleBandingEdge(piece.id, edge); }}
+                                    >
+                                      {isChecked ? '✓' : ''}
+                                    </span>
+                                    <span className="text-sm group-hover:text-foreground transition-colors">{label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -345,7 +417,8 @@ export default function Home() {
                             // Etiket boyut kontrolü
                             const showLabel = p.width > sheet.width * 0.06 && p.height > sheet.height * 0.05;
                             const showDims = p.width > sheet.width * 0.1 && p.height > sheet.height * 0.08;
-                            const showBandingIcon = showLabel && p.hasEdgeBanding;
+                            const hasBanding = p.bandingEdges && (p.bandingEdges.top || p.bandingEdges.bottom || p.bandingEdges.left || p.bandingEdges.right);
+                            const showBandingIcon = showLabel && hasBanding;
 
                             return (
                               <g key={i} className="group transition-opacity hover:opacity-90 cursor-crosshair">
@@ -354,13 +427,13 @@ export default function Home() {
                                   y={p.y}
                                   width={p.width}
                                   height={p.height}
-                                  fill={p.hasEdgeBanding ? `${p.color}dd` : p.color}
+                                  fill={hasBanding ? `${p.color}dd` : p.color}
                                   stroke="rgba(0,0,0,0.4)"
                                   strokeWidth={Math.max(sheet.width / 800, 1)}
                                   className="transition-all print:stroke-black print:stroke-[2px]"
                                 />
                                 {/* Bantlama göstergesi — ince iç çerçeve */}
-                                {p.hasEdgeBanding && (
+                                {hasBanding && (
                                   <rect
                                     x={p.x + 2}
                                     y={p.y + 2}
@@ -399,12 +472,12 @@ export default function Home() {
                                     fontSize={Math.max(sheet.width / 65, 11)}
                                     className="pointer-events-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] font-mono tracking-wider"
                                   >
-                                    {p.originalWidth ? `${p.originalWidth}→${p.width}` : p.width}×{p.originalHeight ? `${p.originalHeight}→${p.height}` : p.height}
+                                    {p.originalWidth ? `${p.originalWidth}→${Math.round(p.width)}` : Math.round(p.width)}×{p.originalHeight ? `${p.originalHeight}→${Math.round(p.height)}` : Math.round(p.height)}
                                   </text>
                                 )}
 
                                 {/* Native Tooltip */}
-                                <title>{`${p.label}\n${p.width}mm × ${p.height}mm${p.rotated ? '\nDöndürüldü: Evet' : ''}${p.hasEdgeBanding ? '\nKenar Bantlı' : ''}`}</title>
+                                <title>{`${p.label}\nKesim: ${p.width}mm × ${p.height}mm${p.rotated ? '\nDöndürüldü: Evet' : ''}${hasBanding ? '\nBantlı Kenarlar: ' + [p.bandingEdges?.left ? 'Sol' : '', p.bandingEdges?.right ? 'Sağ' : '', p.bandingEdges?.top ? 'Üst' : '', p.bandingEdges?.bottom ? 'Alt' : ''].filter(Boolean).join(', ') : ''}`}</title>
                               </g>
                             );
                           })}

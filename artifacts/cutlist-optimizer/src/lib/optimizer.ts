@@ -1,6 +1,13 @@
 // 2D Bin Packing Optimizer - MaxRects algoritması
 // Destekler: çoklu yerleşim stratejisi, parça döndürme, kerf/bıçak kalınlığı, kenar bantlama
 
+export interface BandingEdges {
+  top: boolean;
+  bottom: boolean;
+  left: boolean;
+  right: boolean;
+}
+
 export interface Piece {
   id: number;
   label: string;
@@ -8,7 +15,7 @@ export interface Piece {
   height: number;
   quantity: number;
   color: string;
-  hasEdgeBanding?: boolean;
+  bandingEdges?: BandingEdges;
 }
 
 export interface StockSheet {
@@ -27,7 +34,7 @@ export interface PlacedPiece {
   rotated: boolean;
   color: string;
   sheetIndex: number;
-  hasEdgeBanding?: boolean;
+  bandingEdges?: BandingEdges;
   originalWidth?: number;
   originalHeight?: number;
 }
@@ -66,7 +73,7 @@ interface Rect {
   id: number;
   label: string;
   color: string;
-  hasEdgeBanding?: boolean;
+  bandingEdges?: BandingEdges;
   originalWidth?: number;
   originalHeight?: number;
 }
@@ -309,8 +316,9 @@ function runSingleStrategy(
     const unplaced: Rect[] = [];
 
     for (const piece of remaining) {
-      const actualW = piece.width;
-      const actualH = piece.height;
+      // Kerf önceden eklendi, placeRect kendi kerf'ini ekleyeceği için çıkar
+      const actualW = Math.max(1, piece.width - kerf);
+      const actualH = Math.max(1, piece.height - kerf);
       const placement = bin.placeRect(actualW, actualH, allowRotation);
       if (placement) {
         placedOnSheet.push({
@@ -323,7 +331,7 @@ function runSingleStrategy(
           rotated: placement.rotated,
           color: piece.color,
           sheetIndex,
-          hasEdgeBanding: piece.hasEdgeBanding,
+          bandingEdges: piece.bandingEdges,
           originalWidth: piece.originalWidth,
           originalHeight: piece.originalHeight,
         });
@@ -333,9 +341,11 @@ function runSingleStrategy(
     }
 
     const sheetArea = stock.width * stock.height;
+    // Kullanılan alan = parça + kerf payı (bin'in ayırdığı gerçek alan)
     const usedArea = placedOnSheet.reduce(
       (sum, p) => sum + (p.width + kerf) * (p.height + kerf), 0
     );
+    // Parçaların net alanı (kerf hariç)
     const actualUsedArea = placedOnSheet.reduce(
       (sum, p) => sum + p.width * p.height, 0
     );
@@ -392,11 +402,19 @@ function applyEdgeBanding(pieces: Piece[], bandingThickness: number): Rect[] {
   for (const piece of pieces) {
     if (piece.quantity <= 0) continue;
 
-    const hasBanding = piece.hasEdgeBanding && bandingThickness > 0;
-    const bandingDeduction = hasBanding ? bandingThickness * 2 : 0;
+    const edges = piece.bandingEdges;
+    const anyBanding = edges && bandingThickness > 0 &&
+      (edges.top || edges.bottom || edges.left || edges.right);
 
-    const adjustedW = Math.max(1, piece.width - bandingDeduction);
-    const adjustedH = Math.max(1, piece.height - bandingDeduction);
+    const wDeduction = anyBanding
+      ? bandingThickness * ((edges!.left ? 1 : 0) + (edges!.right ? 1 : 0))
+      : 0;
+    const hDeduction = anyBanding
+      ? bandingThickness * ((edges!.top ? 1 : 0) + (edges!.bottom ? 1 : 0))
+      : 0;
+
+    const adjustedW = Math.max(1, piece.width - wDeduction);
+    const adjustedH = Math.max(1, piece.height - hDeduction);
 
     for (let q = 0; q < piece.quantity; q++) {
       result.push({
@@ -405,9 +423,9 @@ function applyEdgeBanding(pieces: Piece[], bandingThickness: number): Rect[] {
         width: adjustedW,
         height: adjustedH,
         color: piece.color,
-        hasEdgeBanding: hasBanding,
-        originalWidth: hasBanding ? piece.width : undefined,
-        originalHeight: hasBanding ? piece.height : undefined,
+        bandingEdges: anyBanding ? edges : undefined,
+        originalWidth: anyBanding ? piece.width : undefined,
+        originalHeight: anyBanding ? piece.height : undefined,
       });
     }
   }
@@ -507,12 +525,12 @@ export function generateDefaultPieces(): Piece[] {
   return [
     { id: 1, label: 'Parça 1', width: 120, height: 60, quantity: 4, color: getColor(0) },
     { id: 2, label: 'Parça 2', width: 80, height: 40, quantity: 6, color: getColor(1) },
-    { id: 3, label: 'Parça 3', width: 200, height: 50, quantity: 2, color: getColor(2), hasEdgeBanding: true },
+    { id: 3, label: 'Parça 3', width: 200, height: 50, quantity: 2, color: getColor(2), bandingEdges: { top: true, bottom: true, left: true, right: true } },
   ];
 }
 
 export function generateDefaultStock(): StockSheet[] {
   return [
-    { width: 2440, height: 1220, label: 'Standart Levha' },
+    { width: 2100, height: 2800, label: 'Standart Levha' },
   ];
 }
