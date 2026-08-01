@@ -324,8 +324,8 @@ function runSingleStrategy(
         placedOnSheet.push({
           id: piece.id,
           label: piece.label,
-          width: actualW,
-          height: actualH,
+          width: placement.rotated ? actualH : actualW,
+          height: placement.rotated ? actualW : actualH,
           x: placement.x,
           y: placement.y,
           rotated: placement.rotated,

@@ -450,7 +450,7 @@ export default function Home() {
                                     fontSize={Math.max(sheet.width / 65, 11)}
                                     className="pointer-events-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] font-mono tracking-wider"
                                   >
-                                    {p.originalWidth ? `${p.originalWidth}→${Math.round(p.width)}` : Math.round(p.width)}×{p.originalHeight ? `${p.originalHeight}→${Math.round(p.height)}` : Math.round(p.height)}
+                                    {Math.round(p.width)}×{Math.round(p.height)}
                                   </text>
                                 )}
 
