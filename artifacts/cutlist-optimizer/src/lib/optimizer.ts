@@ -1,5 +1,5 @@
-// 2D Bin Packing Optimizer using MaxRects algorithm
-// Supports: piece rotation, kerf/blade width, multiple stock sheets
+// 2D Bin Packing Optimizer - MaxRects algoritması
+// Destekler: çoklu yerleşim stratejisi, parça döndürme, kerf/bıçak kalınlığı, kenar bantlama
 
 export interface Piece {
   id: number;
@@ -8,6 +8,7 @@ export interface Piece {
   height: number;
   quantity: number;
   color: string;
+  hasEdgeBanding?: boolean;
 }
 
 export interface StockSheet {
@@ -26,6 +27,9 @@ export interface PlacedPiece {
   rotated: boolean;
   color: string;
   sheetIndex: number;
+  hasEdgeBanding?: boolean;
+  originalWidth?: number;
+  originalHeight?: number;
 }
 
 export interface SheetResult {
@@ -39,6 +43,11 @@ export interface SheetResult {
   wastePercent: number;
 }
 
+export interface AlgorithmInfo {
+  sortingStrategy: string;
+  placementHeuristic: string;
+}
+
 export interface OptimizationResult {
   sheets: SheetResult[];
   totalSheets: number;
@@ -48,6 +57,7 @@ export interface OptimizationResult {
   wasteArea: number;
   wastePercent: number;
   efficiency: number;
+  algorithm: AlgorithmInfo;
 }
 
 interface Rect {
@@ -56,6 +66,9 @@ interface Rect {
   id: number;
   label: string;
   color: string;
+  hasEdgeBanding?: boolean;
+  originalWidth?: number;
+  originalHeight?: number;
 }
 
 interface FreeRect {
@@ -64,6 +77,8 @@ interface FreeRect {
   width: number;
   height: number;
 }
+
+type HeuristicType = 'bottom-left' | 'short-side-fit' | 'long-side-fit';
 
 // Predefined palette for piece colors
 const PIECE_COLORS = [
@@ -78,63 +93,94 @@ function getColor(index: number): string {
   return PIECE_COLORS[index % PIECE_COLORS.length];
 }
 
-// MaxRects algorithm - one of the best heuristic algorithms for 2D bin packing
+// ─── MaxRects Kutusu (tek levha) ───────────────────────────────────────────
+
 class MaxRectsBin {
   private freeRects: FreeRect[] = [];
   private binWidth: number;
   private binHeight: number;
   private kerf: number;
+  private heuristic: HeuristicType;
 
-  constructor(width: number, height: number, kerf: number = 0) {
+  constructor(width: number, height: number, kerf: number = 0, heuristic: HeuristicType = 'bottom-left') {
     this.binWidth = width;
     this.binHeight = height;
     this.kerf = kerf;
-    this.freeRects = [{ x: 0, y: 0, width: width, height: height }];
+    this.heuristic = heuristic;
+    this.freeRects = [{ x: 0, y: 0, width, height }];
   }
 
-  private rectFits(rect: FreeRect, width: number, height: number): boolean {
-    return width <= rect.width && height <= rect.height;
+  private scoreRect(fr: FreeRect, w: number, h: number): number | null {
+    if (w > fr.width || h > fr.height) return null;
+
+    const rw = fr.width - w;
+    const rh = fr.height - h;
+
+    switch (this.heuristic) {
+      case 'bottom-left':
+        return fr.x + fr.y;                  // küçük x+y = alta-sola yakın
+      case 'short-side-fit':
+        return Math.min(rw, rh);             // kısa kenarı küçült
+      case 'long-side-fit':
+        return Math.max(rw, rh);             // uzun kenarı küçült
+    }
   }
 
-  private splitFreeRect(freeRect: FreeRect, placedRect: { x: number; y: number; width: number; height: number }): FreeRect[] {
+  private findBestPosition(w: number, h: number): { x: number; y: number; freeRectIndex: number } | null {
+    let bestPos: { x: number; y: number; freeRectIndex: number } | null = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < this.freeRects.length; i++) {
+      const fr = this.freeRects[i];
+      const score = this.scoreRect(fr, w, h);
+      if (score !== null && score < bestScore) {
+        bestScore = score;
+        bestPos = { x: fr.x, y: fr.y, freeRectIndex: i };
+      }
+    }
+
+    return bestPos;
+  }
+
+  private splitFreeRect(freeRect: FreeRect, placed: { x: number; y: number; width: number; height: number }): FreeRect[] {
     const newRects: FreeRect[] = [];
 
-    // Check if there's leftover space on the right
-    if (placedRect.x + placedRect.width < freeRect.x + freeRect.width) {
+    // Sağda kalan
+    if (placed.x + placed.width < freeRect.x + freeRect.width) {
       newRects.push({
-        x: placedRect.x + placedRect.width,
+        x: placed.x + placed.width,
         y: freeRect.y,
-        width: freeRect.x + freeRect.width - (placedRect.x + placedRect.width),
-        height: placedRect.height,
+        width: freeRect.x + freeRect.width - (placed.x + placed.width),
+        height: placed.height,
       });
     }
 
-    // Check if there's leftover space on the top
-    if (placedRect.y + placedRect.height < freeRect.y + freeRect.height) {
+    // Üstte kalan
+    if (placed.y + placed.height < freeRect.y + freeRect.height) {
       newRects.push({
         x: freeRect.x,
-        y: placedRect.y + placedRect.height,
+        y: placed.y + placed.height,
         width: freeRect.width,
-        height: freeRect.y + freeRect.height - (placedRect.y + placedRect.height),
+        height: freeRect.y + freeRect.height - (placed.y + placed.height),
       });
     }
 
-    // Check if there's leftover space on the bottom
-    if (placedRect.y > freeRect.y) {
+    // Altta kalan (yerleşim üst kenardan başlamıyorsa)
+    if (placed.y > freeRect.y) {
       newRects.push({
         x: freeRect.x,
         y: freeRect.y,
         width: freeRect.width,
-        height: placedRect.y - freeRect.y,
+        height: placed.y - freeRect.y,
       });
     }
 
-    // Check if there's leftover space on the left (when placed rect is not at the left edge)
-    if (placedRect.x > freeRect.x) {
+    // Solda kalan (yerleşim sol kenardan başlamıyorsa)
+    if (placed.x > freeRect.x) {
       newRects.push({
         x: freeRect.x,
         y: freeRect.y,
-        width: placedRect.x - freeRect.x,
+        width: placed.x - freeRect.x,
         height: freeRect.height,
       });
     }
@@ -143,7 +189,6 @@ class MaxRectsBin {
   }
 
   private pruneDuplicateRects(): void {
-    // Remove rectangles that are contained within others
     this.freeRects = this.freeRects.filter((rect, i) => {
       for (let j = 0; j < this.freeRects.length; j++) {
         if (i !== j &&
@@ -158,31 +203,7 @@ class MaxRectsBin {
     });
   }
 
-  private findBestPosition(
-    width: number,
-    height: number
-  ): { x: number; y: number; freeRectIndex: number } | null {
-    let bestScore = Infinity;
-    let bestRect: { x: number; y: number; freeRectIndex: number } | null = null;
-
-    for (let i = 0; i < this.freeRects.length; i++) {
-      const fr = this.freeRects[i];
-
-      // Try normal orientation
-      if (this.rectFits(fr, width, height)) {
-        const score = fr.x + fr.y;  // Bottom-Left heuristic
-        if (score < bestScore) {
-          bestScore = score;
-          bestRect = { x: fr.x, y: fr.y, freeRectIndex: i };
-        }
-      }
-    }
-
-    return bestRect;
-  }
-
   placeRect(width: number, height: number, allowRotation: boolean): { x: number; y: number; rotated: boolean } | null {
-    // Try normal orientation
     const normalPos = this.findBestPosition(width, height);
 
     let rotatedPos: { x: number; y: number; freeRectIndex: number } | null = null;
@@ -190,14 +211,11 @@ class MaxRectsBin {
       rotatedPos = this.findBestPosition(height, width);
     }
 
-    // Choose the best position
     let pos = normalPos;
     let rotated = false;
 
     if (rotatedPos && normalPos) {
-      const normalScore = normalPos.x + normalPos.y;
-      const rotatedScore = rotatedPos.x + rotatedPos.y;
-      if (rotatedScore < normalScore) {
+      if (rotatedPos.x + rotatedPos.y < normalPos.x + normalPos.y) {
         pos = rotatedPos;
         rotated = true;
       }
@@ -216,78 +234,83 @@ class MaxRectsBin {
     const fr = this.freeRects[pos!.freeRectIndex];
     const placedRect = { x: pos!.x, y: pos!.y, width: pwKerf, height: phKerf };
 
-    // Split the free rect and add new ones
     const newRects = this.splitFreeRect(fr, placedRect);
-
-    // Remove the used free rect and add new ones
     this.freeRects.splice(pos!.freeRectIndex, 1);
     this.freeRects.push(...newRects);
-
-    // Prune duplicates
     this.pruneDuplicateRects();
 
-    // Sort by position (bottom-left heuristic)
+    // BL sıralaması
     this.freeRects.sort((a, b) => (a.x + a.y) - (b.x + b.y));
 
     return { x: pos!.x, y: pos!.y, rotated };
   }
-
-  get usedArea(): number {
-    // This is approximate - tracks what's been placed
-    return 0; // We track this externally
-  }
 }
 
-export function optimize(
-  pieces: Piece[],
-  stockSheets: StockSheet[],
-  options: {
-    kerf: number;
-    allowRotation: boolean;
-  } = { kerf: 0, allowRotation: true }
-): OptimizationResult {
-  const { kerf, allowRotation } = options;
+// ─── Sıralama Stratejileri ─────────────────────────────────────────────────
 
-  // Flatten pieces by quantity
-  const flatPieces: Rect[] = [];
-  for (const piece of pieces) {
-    if (piece.quantity <= 0) continue;
-    const adjustedW = piece.width + kerf;
-    const adjustedH = piece.height + kerf;
-    for (let q = 0; q < piece.quantity; q++) {
-      flatPieces.push({
-        id: piece.id,
-        label: piece.label,
-        width: adjustedW,
-        height: adjustedH,
-        color: piece.color,
-      });
-    }
+type SortingKey = 'area-desc' | 'max-dim-desc' | 'width-desc' | 'perimeter-desc';
+
+function sortPieces(pieces: Rect[], strategy: SortingKey): Rect[] {
+  const sorted = [...pieces];
+  switch (strategy) {
+    case 'area-desc':
+      sorted.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+      break;
+    case 'max-dim-desc':
+      sorted.sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height));
+      break;
+    case 'width-desc':
+      sorted.sort((a, b) => b.width - a.width || (b.height - a.height));
+      break;
+    case 'perimeter-desc':
+      sorted.sort((a, b) => (b.width + b.height) * 2 - (a.width + a.height) * 2);
+      break;
   }
+  return sorted;
+}
 
-  // Sort pieces by area (largest first) for better packing
-  flatPieces.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+const STRATEGY_LABELS: Record<SortingKey, string> = {
+  'area-desc': 'Büyük Alan → Küçük',
+  'max-dim-desc': 'Büyük Kenar → Küçük',
+  'width-desc': 'Geniş → Dar',
+  'perimeter-desc': 'Büyük Çevre → Küçük',
+};
 
-  const allPlacedPieces: PlacedPiece[] = [];
+const HEURISTIC_LABELS: Record<HeuristicType, string> = {
+  'bottom-left': 'Sol-Alt (BL)',
+  'short-side-fit': 'Kısa Kenar (BSSF)',
+  'long-side-fit': 'Uzun Kenar (BLSF)',
+};
+
+// ─── Tek Strateji Çalıştır ─────────────────────────────────────────────────
+
+function runSingleStrategy(
+  flatPieces: Rect[],
+  stockSheets: StockSheet[],
+  kerf: number,
+  allowRotation: boolean,
+  sortingStrategy: SortingKey,
+  heuristic: HeuristicType,
+): OptimizationResult | null {
+  const sortedPieces = sortPieces(flatPieces, sortingStrategy);
+  const allPlaced: PlacedPiece[] = [];
   const sheets: SheetResult[] = [];
   let sheetIndex = 0;
-  let remainingPieces = [...flatPieces];
-
-  // Try to place all pieces across sheets
+  let remaining = [...sortedPieces];
   let attemptsWithoutPlacement = 0;
-  const maxAttempts = stockSheets.length * 2;
+  const maxAttempts = stockSheets.length * 3;
 
-  while (remainingPieces.length > 0 && attemptsWithoutPlacement < maxAttempts) {
+  while (remaining.length > 0 && attemptsWithoutPlacement < maxAttempts) {
     const stockIndex = sheetIndex % stockSheets.length;
     const stock = stockSheets[stockIndex];
-    const bin = new MaxRectsBin(stock.width, stock.height, kerf);
+    const bin = new MaxRectsBin(stock.width, stock.height, kerf, heuristic);
 
     const placedOnSheet: PlacedPiece[] = [];
     const unplaced: Rect[] = [];
 
-    for (const piece of remainingPieces) {
-      const actualW = piece.width - kerf;
-      const actualH = piece.height - kerf;
+    for (const piece of remaining) {
+      const actualW = piece.width;
+      const actualH = piece.height;
       const placement = bin.placeRect(actualW, actualH, allowRotation);
       if (placement) {
         placedOnSheet.push({
@@ -300,6 +323,9 @@ export function optimize(
           rotated: placement.rotated,
           color: piece.color,
           sheetIndex,
+          hasEdgeBanding: piece.hasEdgeBanding,
+          originalWidth: piece.originalWidth,
+          originalHeight: piece.originalHeight,
         });
       } else {
         unplaced.push(piece);
@@ -308,12 +334,10 @@ export function optimize(
 
     const sheetArea = stock.width * stock.height;
     const usedArea = placedOnSheet.reduce(
-      (sum, p) => sum + (p.width + kerf) * (p.height + kerf),
-      0
+      (sum, p) => sum + (p.width + kerf) * (p.height + kerf), 0
     );
     const actualUsedArea = placedOnSheet.reduce(
-      (sum, p) => sum + p.width * p.height,
-      0
+      (sum, p) => sum + p.width * p.height, 0
     );
 
     sheets.push({
@@ -327,46 +351,168 @@ export function optimize(
       wastePercent: ((sheetArea - usedArea) / sheetArea) * 100,
     });
 
-    allPlacedPieces.push(...placedOnSheet);
+    allPlaced.push(...placedOnSheet);
 
-    if (unplaced.length === remainingPieces.length) {
+    if (unplaced.length === remaining.length) {
       attemptsWithoutPlacement++;
     } else {
       attemptsWithoutPlacement = 0;
     }
 
-    remainingPieces = unplaced;
+    remaining = unplaced;
     sheetIndex++;
   }
 
-  const totalPieceArea = flatPieces.reduce(
-    (sum, p) => sum + (p.width - kerf) * (p.height - kerf),
-    0
-  );
-  const totalSheetArea = sheets.length * (stockSheets[0]?.width ?? 0) * (stockSheets[0]?.height ?? 0);
+  // Eğer tüm parçalar yerleşmediyse başarısız
+  if (remaining.length > 0) return null;
+
+  const totalPieceArea = allPlaced.reduce((sum, p) => sum + p.width * p.height, 0);
+  const totalSheetArea = sheets.reduce((sum, s) => sum + s.width * s.height, 0);
 
   return {
     sheets,
     totalSheets: sheets.length,
-    totalPieces: flatPieces.length,
+    totalPieces: allPlaced.length,
     totalArea: totalSheetArea,
     usedArea: totalPieceArea,
     wasteArea: totalSheetArea - totalPieceArea,
     wastePercent: totalSheetArea > 0 ? ((totalSheetArea - totalPieceArea) / totalSheetArea) * 100 : 0,
     efficiency: totalSheetArea > 0 ? (totalPieceArea / totalSheetArea) * 100 : 0,
+    algorithm: {
+      sortingStrategy: STRATEGY_LABELS[sortingStrategy],
+      placementHeuristic: HEURISTIC_LABELS[heuristic],
+    },
   };
 }
 
+// ─── Edge Banding Uygula ───────────────────────────────────────────────────
+
+function applyEdgeBanding(pieces: Piece[], bandingThickness: number): Rect[] {
+  const result: Rect[] = [];
+  for (const piece of pieces) {
+    if (piece.quantity <= 0) continue;
+
+    const hasBanding = piece.hasEdgeBanding && bandingThickness > 0;
+    const bandingDeduction = hasBanding ? bandingThickness * 2 : 0;
+
+    const adjustedW = Math.max(1, piece.width - bandingDeduction);
+    const adjustedH = Math.max(1, piece.height - bandingDeduction);
+
+    for (let q = 0; q < piece.quantity; q++) {
+      result.push({
+        id: piece.id,
+        label: piece.label,
+        width: adjustedW,
+        height: adjustedH,
+        color: piece.color,
+        hasEdgeBanding: hasBanding,
+        originalWidth: hasBanding ? piece.width : undefined,
+        originalHeight: hasBanding ? piece.height : undefined,
+      });
+    }
+  }
+  return result;
+}
+
+// ─── Ana Optimizasyon ─────────────────────────────────────────────────────
+
+export function optimize(
+  pieces: Piece[],
+  stockSheets: StockSheet[],
+  options: {
+    kerf: number;
+    allowRotation: boolean;
+    bandingThickness?: number;
+  } = { kerf: 0, allowRotation: true, bandingThickness: 0 },
+): OptimizationResult {
+  const { kerf, allowRotation } = options;
+  const bandingThickness = options.bandingThickness ?? 0;
+
+  // Edge banding uygula ve düz parça listesi oluştur
+  let flatPieces = applyEdgeBanding(pieces, bandingThickness);
+
+  // Hiç parça yoksa boş sonuç dön
+  if (flatPieces.length === 0) {
+    return {
+      sheets: [],
+      totalSheets: 0,
+      totalPieces: 0,
+      totalArea: 0,
+      usedArea: 0,
+      wasteArea: 0,
+      wastePercent: 0,
+      efficiency: 100,
+      algorithm: { sortingStrategy: '-', placementHeuristic: '-' },
+    };
+  }
+
+  const sortingKeys: SortingKey[] = ['area-desc', 'max-dim-desc', 'width-desc', 'perimeter-desc'];
+  const heuristics: HeuristicType[] = ['bottom-left', 'short-side-fit', 'long-side-fit'];
+
+  let bestResult: OptimizationResult | null = null;
+
+  for (const sk of sortingKeys) {
+    for (const h of heuristics) {
+      // Kerf'i parça boyutuna ekle
+      const piecesWithKerf = flatPieces.map(p => ({
+        ...p,
+        width: p.width + kerf,
+        height: p.height + kerf,
+      }));
+
+      const result = runSingleStrategy(piecesWithKerf, stockSheets, kerf, allowRotation, sk, h);
+      if (!result) continue;
+
+      // Daha iyi mi? (önce daha az levha, sonra daha yüksek verim)
+      if (!bestResult) {
+        bestResult = result;
+      } else {
+        const isBetter =
+          result.totalSheets < bestResult.totalSheets ||
+          (result.totalSheets === bestResult.totalSheets && result.efficiency > bestResult.efficiency);
+        if (isBetter) {
+          bestResult = result;
+        }
+      }
+    }
+  }
+
+  // Hiçbir strateji başarılı olmadıysa ilk stratejiyi dene (düşük ihtimal)
+  if (!bestResult) {
+    const fallback = runSingleStrategy(flatPieces.map(p => ({ ...p, width: p.width + kerf, height: p.height + kerf })), stockSheets, kerf, allowRotation, 'area-desc', 'bottom-left');
+    if (fallback) {
+      bestResult = fallback;
+    } else {
+      // Tamamen başarısız
+      return {
+        sheets: [],
+        totalSheets: 0,
+        totalPieces: flatPieces.length,
+        totalArea: 0,
+        usedArea: 0,
+        wasteArea: 0,
+        wastePercent: 0,
+        efficiency: 0,
+        algorithm: { sortingStrategy: '-', placementHeuristic: '-' },
+      };
+    }
+  }
+
+  return bestResult;
+}
+
+// ─── Varsayılan Değerler ──────────────────────────────────────────────────
+
 export function generateDefaultPieces(): Piece[] {
   return [
-    { id: 1, label: 'Piece 1', width: 120, height: 60, quantity: 4, color: getColor(0) },
-    { id: 2, label: 'Piece 2', width: 80, height: 40, quantity: 6, color: getColor(1) },
-    { id: 3, label: 'Piece 3', width: 200, height: 50, quantity: 2, color: getColor(2) },
+    { id: 1, label: 'Parça 1', width: 120, height: 60, quantity: 4, color: getColor(0) },
+    { id: 2, label: 'Parça 2', width: 80, height: 40, quantity: 6, color: getColor(1) },
+    { id: 3, label: 'Parça 3', width: 200, height: 50, quantity: 2, color: getColor(2), hasEdgeBanding: true },
   ];
 }
 
 export function generateDefaultStock(): StockSheet[] {
   return [
-    { width: 2440, height: 1220, label: 'Standard Sheet' },
+    { width: 2440, height: 1220, label: 'Standart Levha' },
   ];
 }
