@@ -23,7 +23,7 @@ function getNextColor(pieces: Piece[]): string {
 
 export default function Home() {
   const [pieces, setPieces] = useState<Piece[]>(generateDefaultPieces());
-  const [stock, setStock] = useState<StockSheet>({ width: 210, height: 280, label: 'Standart Levha' });
+  const [stock, setStock] = useState<StockSheet>({ width: 2100, height: 2800, label: 'Standart Levha' });
   const [kerf, setKerf] = useState<number>(3);
   const [allowRotation, setAllowRotation] = useState<boolean>(true);
   const [bandingThickness, setBandingThickness] = useState<number>(1);
@@ -34,30 +34,8 @@ export default function Home() {
 
   const handleOptimize = useCallback(() => {
     setIsOptimizing(true);
-    // cm → mm dönüşümü
-    const mmStock = { ...stock, width: stock.width * 10, height: stock.height * 10 };
-    const mmPieces = pieces.map(p => ({
-      ...p,
-      width: p.width * 10,
-      height: p.height * 10,
-    }));
     setTimeout(() => {
-      const res = optimize(mmPieces, [mmStock], { kerf, allowRotation, bandingThickness });
-      // Sonuçları mm → cm dönüştür
-      if (res.sheets.length > 0) {
-        res.sheets.forEach(sheet => {
-          sheet.width /= 10;
-          sheet.height /= 10;
-          sheet.placedPieces.forEach(pp => {
-            pp.width /= 10;
-            pp.height /= 10;
-            pp.x /= 10;
-            pp.y /= 10;
-            if (pp.originalWidth) pp.originalWidth /= 10;
-            if (pp.originalHeight) pp.originalHeight /= 10;
-          });
-        });
-      }
+      const res = optimize(pieces, [stock], { kerf, allowRotation, bandingThickness });
       setResults(res);
       setIsOptimizing(false);
     }, 200);
@@ -83,7 +61,7 @@ export default function Home() {
     const newId = pieces.length > 0 ? Math.max(...pieces.map(p => p.id)) + 1 : 1;
     setPieces(prev => [
       ...prev,
-      { id: newId, label: `Parça ${newId}`, width: 30, height: 20, quantity: 1, color: getNextColor(prev) }
+      { id: newId, label: `Parça ${newId}`, width: 300, height: 200, quantity: 1, color: getNextColor(prev) }
     ]);
   }, [pieces]);
 
@@ -123,7 +101,7 @@ export default function Home() {
             </CardHeader>
             <CardContent className="pt-6 grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label className="text-muted-foreground">Levha Genişliği (cm)</Label>
+                <Label className="text-muted-foreground">Levha Genişliği (mm)</Label>
                 <Input
                   type="number"
                   value={stock.width || ''}
@@ -132,7 +110,7 @@ export default function Home() {
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-muted-foreground">Levha Yüksekliği (cm)</Label>
+                <Label className="text-muted-foreground">Levha Yüksekliği (mm)</Label>
                 <Input
                   type="number"
                   value={stock.height || ''}
@@ -221,8 +199,8 @@ export default function Home() {
               <div className="grid grid-cols-[16px_1fr_60px_60px_50px_32px_32px] gap-3 mb-3 px-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 <div></div>
                 <div>Parça</div>
-                <div className="text-center">Genişlik (cm)</div>
-                <div className="text-center">Yükseklik (cm)</div>
+                <div className="text-center">Genişlik (mm)</div>
+                <div className="text-center">Yükseklik (mm)</div>
                 <div className="text-center">Adet</div>
                 <div className="text-center" title="Kenar Bantlama">Bant</div>
                 <div></div>
