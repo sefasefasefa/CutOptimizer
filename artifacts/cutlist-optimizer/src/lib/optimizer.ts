@@ -523,9 +523,9 @@ export function optimize(
 
 export function generateDefaultPieces(): Piece[] {
   return [
-    { id: 1, label: 'Parça 1', width: 120, height: 60, quantity: 4, color: getColor(0) },
-    { id: 2, label: 'Parça 2', width: 80, height: 40, quantity: 6, color: getColor(1) },
-    { id: 3, label: 'Parça 3', width: 200, height: 50, quantity: 2, color: getColor(2), bandingEdges: { top: true, bottom: true, left: true, right: true } },
+    { id: 1, label: 'Parça 1', width: 1200, height: 600, quantity: 4, color: getColor(0) },
+    { id: 2, label: 'Parça 2', width: 800, height: 400, quantity: 6, color: getColor(1) },
+    { id: 3, label: 'Parça 3', width: 2000, height: 500, quantity: 2, color: getColor(2), bandingEdges: { top: true, bottom: true, left: true, right: true } },
   ];
 }
 

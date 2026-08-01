@@ -196,7 +196,7 @@ export default function Home() {
             </CardHeader>
             <CardContent className="pt-6">
               {/* Tablo Başlığı */}
-              <div className="grid grid-cols-[16px_1fr_60px_60px_50px_32px_32px] gap-3 mb-3 px-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <div className="grid grid-cols-[16px_1fr_72px_72px_50px_32px_32px] gap-3 mb-3 px-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 <div></div>
                 <div>Parça</div>
                 <div className="text-center">Genişlik (mm)</div>
@@ -209,7 +209,7 @@ export default function Home() {
               {/* Parça Listesi */}
               <div className="space-y-2 mb-6">
                 {pieces.map((piece) => (
-                  <div key={piece.id} className="grid grid-cols-[16px_1fr_60px_60px_50px_32px_32px] gap-3 items-center bg-muted/30 p-2 rounded-md border border-transparent focus-within:border-primary/30 focus-within:bg-muted/50 transition-colors group">
+                  <div key={piece.id} className="grid grid-cols-[16px_1fr_72px_72px_50px_32px_32px] gap-3 items-center bg-muted/30 p-2 rounded-md border border-transparent focus-within:border-primary/30 focus-within:bg-muted/50 transition-colors group">
                     <div className="w-4 h-4 rounded-full shadow-inner ring-1 ring-inset ring-black/20" style={{ backgroundColor: piece.color }} />
                     <Input
                       value={piece.label}
