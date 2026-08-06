@@ -1,0 +1,1 @@
+- [Imported artifact registration](imported-artifacts.md) — imported artifact files may exist without registry entries; use one minimal workflow when managed service lookup is unavailable.
