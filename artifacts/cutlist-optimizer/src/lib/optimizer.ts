@@ -412,8 +412,9 @@ const HEURISTIC_LABELS: Record<HeuristicType, string> = {
 function layoutCompactness(result: OptimizationResult): number {
   // Aynı sayıda levha kullanan iki sonuçta parça alanı zaten aynıdır.
   // Bu nedenle yalnızca verimlilik karşılaştırması her zaman aynı sonucu
-  // seçer. Paketleme zarfını küçültmek, parçaların gereksiz şekilde levhaya
-  // yayılmasını ve arada büyük kullanılmayan bloklar bırakmasını engeller.
+  // seçer. Paketleme zarfını küçültmek tek başına yetmez: satır yerleşimi
+  // parçaları farklı yükseklikteki satırlara kilitlediğinde zarf aynı kalabilir
+  // ama satırlar arasında büyük iç boşluklar oluşur.
   return result.sheets.reduce((total, sheet) => {
     if (sheet.placedPieces.length === 0) return total;
 
@@ -427,7 +428,41 @@ function layoutCompactness(result: OptimizationResult): number {
       0,
     );
 
-    return total + envelopeArea + distanceFromOrigin * 0.1;
+    // Birbirine yatay veya dikey komşu olan parçalar arasındaki gerçek
+    // kullanılmayan şeritleri cezalandır. Kerf kadar boşluk normaldir; bu
+    // toleransı çıkardığımız için puan yalnızca gereksiz açıklıklara büyür.
+    const internalGapArea = sheet.placedPieces.reduce((sum, piece, index) => {
+      return sum + sheet.placedPieces.slice(index + 1).reduce((pairSum, other) => {
+        const verticalOverlap = Math.max(
+          0,
+          Math.min(piece.y + piece.height, other.y + other.height) -
+            Math.max(piece.y, other.y),
+        );
+        const horizontalOverlap = Math.max(
+          0,
+          Math.min(piece.x + piece.width, other.x + other.width) -
+            Math.max(piece.x, other.x),
+        );
+        const horizontalGap =
+          piece.x + piece.width <= other.x
+            ? other.x - (piece.x + piece.width)
+            : other.x + other.width <= piece.x
+              ? piece.x - (other.x + other.width)
+              : 0;
+        const verticalGap =
+          piece.y + piece.height <= other.y
+            ? other.y - (piece.y + piece.height)
+            : other.y + other.height <= piece.y
+              ? piece.y - (other.y + other.height)
+              : 0;
+
+        const usefulHorizontalGap = Math.max(0, horizontalGap - 3) * verticalOverlap;
+        const usefulVerticalGap = Math.max(0, verticalGap - 3) * horizontalOverlap;
+        return pairSum + usefulHorizontalGap + usefulVerticalGap;
+      }, 0);
+    }, 0);
+
+    return total + envelopeArea + internalGapArea * 2 + distanceFromOrigin * 0.1;
   }, 0);
 }
 
@@ -651,8 +686,8 @@ export function optimize(
           (result.totalSheets === bestResult.totalSheets && (
             result.efficiency > bestResult.efficiency ||
             (result.efficiency === bestResult.efficiency && (
-              resultRotationPenalty < bestRotationPenalty ||
-              (resultRotationPenalty === bestRotationPenalty && resultCompactness < bestCompactness)
+              resultCompactness < bestCompactness ||
+              (resultCompactness === bestCompactness && resultRotationPenalty < bestRotationPenalty)
             ))
           ));
         if (isBetter) {
