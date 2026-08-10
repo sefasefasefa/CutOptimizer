@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Cut List Optimizer"
+description = "A browser-based material cut list optimizer that calculates efficient sheet layouts, minimizes waste, and supports edge banding and printable cut plans."
+version = "1.0.0"
+id = "artifacts/cutlist-optimizer"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22861
+
+[services.development]
+run = "pnpm --filter @workspace/cutlist-optimizer run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/cutlist-optimizer", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/cutlist-optimizer/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22861"
+BASE_PATH = "/"
