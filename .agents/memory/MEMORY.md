@@ -1,1 +1,2 @@
+- [Imported GitHub artifact registration](imported-github-artifacts.md) — existing manifests may still need explicit registration before preview workflows appear.
 - [Imported artifact registration](imported-artifacts.md) — imported artifact files may exist without registry entries; use one minimal workflow when managed service lookup is unavailable.

@@ -1,1 +1,8 @@
 modules = ["nodejs-24"]
+
+[workflows]
+runButton = "Project"
+
+[[ports]]
+localPort = 22861
+externalPort = 80
