@@ -1,0 +1,9 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "iMt1UX3G_4X_z6XnRv2uL"
+uri = "file://exports/cutlist-optimizer.zip"
+type = "unspecified"
+title = "Cut List Optimizer — Project ZIP"
+description = "The complete source project, including workspace configuration, app code, assets, and lockfiles. Dependencies, build output, caches, and Git history are excluded."
