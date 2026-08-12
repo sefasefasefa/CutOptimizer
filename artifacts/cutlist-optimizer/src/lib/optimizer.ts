@@ -124,8 +124,33 @@ class MaxRectsBin {
     this.freeRects = [{ x: 0, y: 0, width, height }];
   }
 
-  private scoreRect(fr: FreeRect, w: number, h: number): [number, number, number, number] | null {
-    if (w > fr.width || h > fr.height) return null;
+  clone(): MaxRectsBin {
+    const copy = new MaxRectsBin(
+      this.binWidth,
+      this.binHeight,
+      this.kerf,
+      this.heuristic,
+    );
+    copy.freeRects = this.freeRects.map((rect) => ({ ...rect }));
+    copy.shelves = this.shelves.map((shelf) => ({ ...shelf }));
+    return copy;
+  }
+
+  private scoreRect(
+    fr: FreeRect,
+    w: number,
+    h: number,
+    x: number,
+    y: number,
+  ): [number, number, number, number] | null {
+    if (
+      x < fr.x ||
+      y < fr.y ||
+      x + w > fr.x + fr.width ||
+      y + h > fr.y + fr.height
+    ) {
+      return null;
+    }
 
     const rw = fr.width - w;
     const rh = fr.height - h;
@@ -133,18 +158,17 @@ class MaxRectsBin {
     switch (this.heuristic) {
       case 'bottom-left':
         // Gerçek bottom-left: önce en küçük Y, sonra en küçük X.
-        // x+y kullanmak bazen daha aşağıdaki bir parçayı seçiyordu.
-        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
+        return [y, x, rw + rh, Math.max(rw, rh)];
       case 'short-side-fit':
-        return [Math.min(rw, rh), Math.max(rw, rh), fr.y, fr.x];
+        return [Math.min(rw, rh), Math.max(rw, rh), y, x];
       case 'long-side-fit':
-        return [Math.max(rw, rh), Math.min(rw, rh), fr.y, fr.x];
+        return [Math.max(rw, rh), Math.min(rw, rh), y, x];
       case 'best-area-fit':
-        return [rw * rh, Math.min(rw, rh), fr.y, fr.x];
+        return [rw * rh, Math.min(rw, rh), y, x];
       case 'natural-first':
-        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
+        return [y, x, rw + rh, Math.max(rw, rh)];
       case 'shelf':
-        return [fr.y, fr.x, rw + rh, Math.max(rw, rh)];
+        return [y, x, rw + rh, Math.max(rw, rh)];
     }
   }
 
@@ -153,9 +177,28 @@ class MaxRectsBin {
 
     for (let i = 0; i < this.freeRects.length; i++) {
       const fr = this.freeRects[i];
-      const score = this.scoreRect(fr, w, h);
-      if (score !== null && (!bestPos || compareScores(score, bestPos.score) < 0)) {
-        bestPos = { x: fr.x, y: fr.y, freeRectIndex: i, score };
+      if (w > fr.width || h > fr.height) continue;
+
+      // Boş dikdörtgenin dört köşesini de denemek, büyük parçaların
+      // altında/yanında kalan cepleri daha iyi doldurur. Eski sürüm sadece
+      // sol-üst köşeyi denediği için bazı kullanılabilir alanları bölüyordu.
+      const candidates = [
+        { x: fr.x, y: fr.y },
+        { x: fr.x + fr.width - w, y: fr.y },
+        { x: fr.x, y: fr.y + fr.height - h },
+        { x: fr.x + fr.width - w, y: fr.y + fr.height - h },
+      ];
+
+      const seen = new Set<string>();
+      for (const candidate of candidates) {
+        const key = `${candidate.x}:${candidate.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const score = this.scoreRect(fr, w, h, candidate.x, candidate.y);
+        if (score !== null && (!bestPos || compareScores(score, bestPos.score) < 0)) {
+          bestPos = { ...candidate, freeRectIndex: i, score };
+        }
       }
     }
 
@@ -481,6 +524,27 @@ function layoutRotationPenalty(result: OptimizationResult): number {
   );
 }
 
+function layoutBalancePenalty(result: OptimizationResult): number {
+  if (result.sheets.length === 0) return 0;
+
+  const wasteRatios = result.sheets.map((sheet) =>
+    sheet.width * sheet.height > 0
+      ? (sheet.wasteArea / (sheet.width * sheet.height)) * 100
+      : 0,
+  );
+  const maximumWaste = Math.max(...wasteRatios);
+  const averageWaste =
+    wasteRatios.reduce((sum, waste) => sum + waste, 0) / wasteRatios.length;
+  const variance =
+    wasteRatios.reduce((sum, waste) => sum + (waste - averageWaste) ** 2, 0) /
+    wasteRatios.length;
+
+  // A plan with the same total fire but one almost empty levha is harder to
+  // use in practice. Prefer a balanced distribution before visual
+  // compactness, then use variance as a stable tie-breaker.
+  return maximumWaste * 100 + variance;
+}
+
 // ─── Tek Strateji Çalıştır ─────────────────────────────────────────────────
 
 function runSingleStrategy(
@@ -587,6 +651,222 @@ function runSingleStrategy(
   };
 }
 
+function runBalancedStrategy(
+  flatPieces: Rect[],
+  stockSheets: StockSheet[],
+  kerf: number,
+  allowRotation: boolean,
+  sortingStrategy: SortingKey,
+  heuristic: HeuristicType,
+): OptimizationResult | null {
+  const sortedPieces = sortPieces(flatPieces, sortingStrategy);
+  const totalAllocatedArea = sortedPieces.reduce(
+    (sum, piece) => sum + piece.width * piece.height,
+    0,
+  );
+  const averageSheetArea =
+    stockSheets.reduce((sum, stock) => sum + stock.width * stock.height, 0) /
+    stockSheets.length;
+  const lowerBoundSheetCount = Math.max(
+    1,
+    Math.ceil(totalAllocatedArea / averageSheetArea),
+  );
+  const targetAllocatedArea = totalAllocatedArea / lowerBoundSheetCount;
+  const targetTolerance = targetAllocatedArea * 0.08;
+
+  type BalancedBin = {
+    bin: MaxRectsBin;
+    stock: StockSheet;
+    placedPieces: PlacedPiece[];
+    allocatedArea: number;
+  };
+
+  type Candidate = {
+    binIndex: number;
+    bin: MaxRectsBin;
+    placement: { x: number; y: number; rotated: boolean };
+    score: [number, number, number, number];
+  };
+
+  const bins: BalancedBin[] = [];
+
+  for (const piece of sortedPieces) {
+    const actualW = Math.max(1, piece.width - kerf);
+    const actualH = Math.max(1, piece.height - kerf);
+    const allocatedPieceArea = piece.width * piece.height;
+    let bestCandidate: Candidate | null = null;
+
+    for (let i = 0; i < bins.length; i++) {
+      const trialBin = bins[i].bin.clone();
+      const placement = trialBin.placeRect(actualW, actualH, allowRotation);
+      if (!placement) continue;
+
+      const nextAllocatedArea = bins[i].allocatedArea + allocatedPieceArea;
+      const remainingArea = bins[i].stock.width * bins[i].stock.height - nextAllocatedArea;
+      const targetDistance = Math.abs(targetAllocatedArea - nextAllocatedArea);
+      const beyondTarget =
+        nextAllocatedArea > targetAllocatedArea + targetTolerance ? 1 : 0;
+      const score: [number, number, number, number] = [
+        beyondTarget,
+        targetDistance,
+        Math.max(0, remainingArea),
+        placement.y,
+      ];
+
+      if (!bestCandidate || compareScores(score, bestCandidate.score) < 0) {
+        bestCandidate = {
+          binIndex: i,
+          bin: trialBin,
+          placement,
+          score,
+        };
+      }
+    }
+
+    // Mevcut levha hedef doluluğu aşacaksa, alt sınırdaki levhalardan biri
+    // henüz açılmadıysa yeni levhayı da aday olarak değerlendir.
+    if (bins.length < lowerBoundSheetCount) {
+      const stock = stockSheets[bins.length % stockSheets.length];
+      const newBin = new MaxRectsBin(stock.width, stock.height, kerf, heuristic);
+      const placement = newBin.placeRect(actualW, actualH, allowRotation);
+      if (placement) {
+        const newBinScore: [number, number, number, number] = [
+          0,
+          Math.abs(targetAllocatedArea - allocatedPieceArea),
+          stock.width * stock.height - allocatedPieceArea,
+          placement.y,
+        ];
+
+        if (
+          !bestCandidate ||
+          compareScores(newBinScore, bestCandidate.score) < 0
+        ) {
+          bestCandidate = {
+            binIndex: -1,
+            bin: newBin,
+            placement,
+            score: newBinScore,
+          };
+        }
+      }
+    }
+
+    if (!bestCandidate) {
+      const stock = stockSheets[bins.length % stockSheets.length];
+      const newBin = new MaxRectsBin(stock.width, stock.height, kerf, heuristic);
+      const placement = newBin.placeRect(actualW, actualH, allowRotation);
+      if (!placement) return null;
+
+      bins.push({
+        bin: newBin,
+        stock,
+        allocatedArea: allocatedPieceArea,
+        placedPieces: [{
+          id: piece.id,
+          label: piece.label,
+          width: placement.rotated ? actualH : actualW,
+          height: placement.rotated ? actualW : actualH,
+          x: placement.x,
+          y: placement.y,
+          rotated: placement.rotated,
+          color: piece.color,
+          sheetIndex: bins.length,
+          bandingEdges: piece.bandingEdges,
+          originalWidth: piece.originalWidth,
+          originalHeight: piece.originalHeight,
+        }],
+      });
+      continue;
+    }
+
+    if (bestCandidate.binIndex === -1) {
+      const stock = stockSheets[bins.length % stockSheets.length];
+      bins.push({
+        bin: bestCandidate.bin,
+        stock,
+        allocatedArea: allocatedPieceArea,
+        placedPieces: [{
+          id: piece.id,
+          label: piece.label,
+          width: bestCandidate.placement.rotated ? actualH : actualW,
+          height: bestCandidate.placement.rotated ? actualW : actualH,
+          x: bestCandidate.placement.x,
+          y: bestCandidate.placement.y,
+          rotated: bestCandidate.placement.rotated,
+          color: piece.color,
+          sheetIndex: bins.length,
+          bandingEdges: piece.bandingEdges,
+          originalWidth: piece.originalWidth,
+          originalHeight: piece.originalHeight,
+        }],
+      });
+      continue;
+    }
+
+    const selectedBin = bins[bestCandidate.binIndex];
+    selectedBin.bin = bestCandidate.bin;
+    selectedBin.allocatedArea += allocatedPieceArea;
+    selectedBin.placedPieces.push({
+      id: piece.id,
+      label: piece.label,
+      width: bestCandidate.placement.rotated ? actualH : actualW,
+      height: bestCandidate.placement.rotated ? actualW : actualH,
+      x: bestCandidate.placement.x,
+      y: bestCandidate.placement.y,
+      rotated: bestCandidate.placement.rotated,
+      color: piece.color,
+      sheetIndex: bestCandidate.binIndex,
+      bandingEdges: piece.bandingEdges,
+      originalWidth: piece.originalWidth,
+      originalHeight: piece.originalHeight,
+    });
+  }
+
+  const sheets: SheetResult[] = bins.map((packed, sheetIndex) => {
+    const sheetArea = packed.stock.width * packed.stock.height;
+    const actualUsedArea = packed.placedPieces.reduce(
+      (sum, piece) => sum + piece.width * piece.height,
+      0,
+    );
+
+    return {
+      sheetIndex,
+      label: `${packed.stock.label} #${Math.floor(sheetIndex / stockSheets.length) + 1}`,
+      width: packed.stock.width,
+      height: packed.stock.height,
+      placedPieces: packed.placedPieces,
+      usedArea: actualUsedArea,
+      wasteArea: sheetArea - packed.allocatedArea,
+      wastePercent: ((sheetArea - packed.allocatedArea) / sheetArea) * 100,
+    };
+  });
+
+  const totalPieceArea = sheets.reduce((sum, sheet) => sum + sheet.usedArea, 0);
+  const totalSheetArea = sheets.reduce(
+    (sum, sheet) => sum + sheet.width * sheet.height,
+    0,
+  );
+
+  return {
+    sheets,
+    totalSheets: sheets.length,
+    totalPieces: sortedPieces.length,
+    totalArea: totalSheetArea,
+    usedArea: totalPieceArea,
+    wasteArea: totalSheetArea - totalPieceArea,
+    wastePercent: totalSheetArea > 0
+      ? ((totalSheetArea - totalPieceArea) / totalSheetArea) * 100
+      : 0,
+    efficiency: totalSheetArea > 0
+      ? (totalPieceArea / totalSheetArea) * 100
+      : 0,
+    algorithm: {
+      sortingStrategy: STRATEGY_LABELS[sortingStrategy],
+      placementHeuristic: `${HEURISTIC_LABELS[heuristic]} + Dengeli`,
+    },
+  };
+}
+
 // ─── Edge Banding Uygula ───────────────────────────────────────────────────
 
 function applyEdgeBanding(pieces: Piece[], bandingThickness: number): Rect[] {
@@ -670,28 +950,39 @@ export function optimize(
         height: p.height + kerf,
       }));
 
-      const result = runSingleStrategy(piecesWithKerf, stockSheets, kerf, allowRotation, sk, h);
-      if (!result) continue;
+      const candidates = [
+        runSingleStrategy(piecesWithKerf, stockSheets, kerf, allowRotation, sk, h),
+        runBalancedStrategy(piecesWithKerf, stockSheets, kerf, allowRotation, sk, h),
+      ];
 
-      // Daha iyi mi? (önce daha az levha, sonra daha yüksek verim)
-      if (!bestResult) {
-        bestResult = result;
-      } else {
-        const resultCompactness = layoutCompactness(result);
-        const bestCompactness = layoutCompactness(bestResult);
-        const resultRotationPenalty = layoutRotationPenalty(result);
-        const bestRotationPenalty = layoutRotationPenalty(bestResult);
-        const isBetter =
-          result.totalSheets < bestResult.totalSheets ||
-          (result.totalSheets === bestResult.totalSheets && (
-            result.efficiency > bestResult.efficiency ||
-            (result.efficiency === bestResult.efficiency && (
-              resultCompactness < bestCompactness ||
-              (resultCompactness === bestCompactness && resultRotationPenalty < bestRotationPenalty)
-            ))
-          ));
-        if (isBetter) {
+      for (const result of candidates) {
+        if (!result) continue;
+
+        // Daha iyi mi? (önce daha az levha, sonra daha yüksek verim)
+        if (!bestResult) {
           bestResult = result;
+        } else {
+          const resultCompactness = layoutCompactness(result);
+          const bestCompactness = layoutCompactness(bestResult);
+          const resultBalance = layoutBalancePenalty(result);
+          const bestBalance = layoutBalancePenalty(bestResult);
+          const resultRotationPenalty = layoutRotationPenalty(result);
+          const bestRotationPenalty = layoutRotationPenalty(bestResult);
+          const isBetter =
+            result.totalSheets < bestResult.totalSheets ||
+            (result.totalSheets === bestResult.totalSheets && (
+              result.efficiency > bestResult.efficiency ||
+              (result.efficiency === bestResult.efficiency && (
+                resultRotationPenalty < bestRotationPenalty ||
+                (resultRotationPenalty === bestRotationPenalty && (
+                  resultBalance < bestBalance ||
+                  (resultBalance === bestBalance && resultCompactness < bestCompactness)
+                ))
+              ))
+            ));
+          if (isBetter) {
+            bestResult = result;
+          }
         }
       }
     }
